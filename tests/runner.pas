@@ -36,6 +36,9 @@ var
   DumpTmpl: Boolean;
   ErodeFirst: Boolean;
 
+const
+  cLimitReportPath = '/tmp/plates_runner_current.txt'; // --limit: текущий обрабатываемый файл
+
 procedure Usage;
 begin
   WriteLn('Usage: runner <image> [--rus|--main] [--size 16|32|8]');
@@ -495,7 +498,7 @@ begin
       with TStringList.Create do begin
         try
           Add(Files[i]);
-          SaveToFile('/tmp/opencode/current.txt');
+          SaveToFile(cLimitReportPath);
         finally
           Free;
         end;

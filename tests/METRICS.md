@@ -6,24 +6,34 @@
 
 ## 1. Сборка
 
+Все программы (включая `runner` и `metrics`) собираются одним скриптом —
+окружение определяется автоматически (см. `scripts/setup_env.sh`):
+
 ```bash
-export PATH=/home/simki/fpc/bin:/home/simki/fpc/lib/fpc/3.2.2:$PATH
-cd tests
-fpc -Mdelphi metrics.pas
+scripts/build.sh
 ```
 
 ## 2. Получение отчёта runner
 
 `runner` нужно прогнать по каталогу с изображениями; рядом с каждым `.png` должен
-лежать файл `<имя>.expected` с эталонным номером.
+лежать файл `<имя>.expected` с эталонным номером. Повторяемый бенчмарк —
+`scripts/benchmark.sh <img_dir> [report.csv]`:
 
 ```bash
 # тестовый набор
-./runner --dir /home/simki/datasets/autoriaNumberplateOcrRu/autoriaNumberplateOcrRu-2021-09-01/test/img \
-         --size 32 --resize akima --tmplthr 252 --report /tmp/test_report.csv
+scripts/benchmark.sh <dataset>/test/img /tmp/test_report.csv
 # валидационный набор
-./runner --dir /home/simki/datasets/autoriaNumberplateOcrRu/autoriaNumberplateOcrRu-2021-09-01/val/img \
-         --size 32 --resize akima --tmplthr 252 --report /tmp/val_report.csv
+scripts/benchmark.sh <dataset>/val/img /tmp/val_report.csv
+```
+
+или вручную:
+
+```bash
+cd tests
+./runner --dir <dataset>/test/img --size 32 --resize akima --tmplthr 252 \
+         --report /tmp/test_report.csv
+./runner --dir <dataset>/val/img --size 32 --resize akima --tmplthr 252 \
+         --report /tmp/val_report.csv
 ```
 
 Примечание: в каталоге данных не должно быть посторонних image-файлов (дампы

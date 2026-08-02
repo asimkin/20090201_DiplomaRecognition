@@ -44,31 +44,33 @@ const
     (Plate: 'H777ME'; Expected: 'H777ME'; Mode: mLarge; CellPx: 10; PlateH: 100)
   );
 
-function GlyphWidth(Symbol: Char; CellPx: Integer): Integer;
-var Rows: TGlyphRows;
-    r, c: Integer;
-    MaxC: Integer;
+// Глифы рендерятся шрифтом RoadNumbers (cFontGlyphs из ImgGlyphsFontData.inc) —
+// тем же источником, что и шаблоны распознавания (CreateTSymbolsArrayFromStr).
+// Ранее пластины рисовались устаревшими 7x5-битовыми глифами cGlyphDefs,
+// что не совпадало с шаблонами и ломало сквозное распознавание.
+function GlyphArray(Symbol: Char): TImageArray;
 begin
-  Rows := GlyphRows(Symbol);
-  MaxC := 0;
-  for r := 0 to cGlyphRows - 1 do
-    for c := 0 to cGlyphCols - 1 do
-      if Rows[r][c + 1] = '1' then
-        if c > MaxC then MaxC := c;
-  Result := (MaxC + 1)*CellPx;
+  Result := GlyphSymbolToArray(Symbol, 72, 'RoadNumbers', []);
+end;
+
+function GlyphWidth(Symbol: Char; CellPx: Integer): Integer;
+var G: TImageArray;
+begin
+  G := GlyphArray(Symbol);
+  Result := Round(Length(G[0]) * (cGlyphRows*CellPx) / Length(G));
 end;
 
 procedure DrawGlyph(var Canvas: TImageArray; X, Y: Integer; CellPx: Integer; Symbol: Char);
-var Rows: TGlyphRows;
-    r, c, dx, dy: Integer;
+var G: TImageArray;
+    TargetH, TargetW, i, j: Integer;
 begin
-  Rows := GlyphRows(Symbol);
-  for r := 0 to cGlyphRows - 1 do
-    for c := 0 to cGlyphCols - 1 do
-      if Rows[r][c + 1] = '1' then
-        for dy := 0 to CellPx - 1 do
-          for dx := 0 to CellPx - 1 do
-            Canvas[Y + r*CellPx + dy, X + c*CellPx + dx] := 0;
+  G := GlyphArray(Symbol);
+  TargetH := cGlyphRows*CellPx;
+  TargetW := GlyphWidth(Symbol, CellPx);
+  for i := 0 to TargetH - 1 do
+    for j := 0 to TargetW - 1 do
+      if G[(i * Length(G)) div TargetH, (j * Length(G[0])) div TargetW] < 128 then
+        Canvas[Y + i, X + j] := 0;
 end;
 
 function BuildPlate(const Plate: String; CellPx, PlateH: Integer): TImageArray;
