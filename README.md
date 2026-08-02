@@ -44,9 +44,10 @@ Your can read thesis at http://www.slideshare.net/asimkin/information-systems-de
   - `ImgIo.pas` — загрузка/сохранение изображений (BMP/PGM);
   - `ImgGlyphs.pas`, `ImgGlyphsFontData.inc` — глифы шрифта RoadNumbers;
   - `SplineLibBilinear.pas`, `SplineLibLinear.pas` — сплайн-ресайз.
-- **tests/** — утилиты и тесты: `runner`, `selfcheck`, `batchtest`, `make_samples`,
-  `dumptmpl`, `metrics`, `prep_dataset`; эталонные пластины `tests/data/`.
+- **tests/** — утилиты и тесты: `runner`, `selfcheck`, `batchtest`,
+  `dumptmpl`, `metrics`, `prep_dataset`; сэмпл реальных пластин `tests/data/`.
 - **tools/gen_glyphs.py** — генератор `src/ImgGlyphsFontData.inc` из `RoadNumbers2.0.ttf`.
+- **tools/select_sample.py** — детерминированная выборка реальных пластин из датасета в `tests/data/`.
 - **scripts/** — скрипты настройки окружения, сборки и тестирования.
 - **Recognize.dpr / Recognize.dproj / Unit1.*** — графическое приложение (RAD Studio / Delphi).
 
@@ -109,13 +110,21 @@ cd tests
 ## Данные
 
 Бенчмарк использует внешний набор изображений (например,
-autoriaNumberplateOcrRu). Для каждого `.png` рядом должен лежать файл
-`<имя>.expected` с эталонным номером. Скрипт `tests/prep_dataset.pas`
-создаёт такие файлы по JSON-аннотациям датасета.
+набор AUTO.RIA Numberplate OCR Ru; лицензия CC BY 4.0). Для каждого `.png`
+рядом должен лежать файл `<имя>.expected` с эталонным номером. Скрипт
+`tests/prep_dataset.pas` создаёт такие файлы по JSON-аннотациям датасета.
 
-Синтетические пластины для регрессионных тестов генерируются
-`tests/make_samples.pas` и хранятся в `tests/data/` (рендер глифами RoadNumbers —
-тем же шрифтом, что и шаблоны распознавания).
+`tests/data/` — сэмпл из **100 реальных пластин** набора AUTO.RIA Numberplate
+OCR Ru (тестовый сплит), используемый регрессионным тестом `selfcheck`
+(сквозное распознавание с пороговым ассертом `exact >= 40/100`). Сэмпл
+создан детерминированно и воспроизводится:
+
+```bash
+tools/select_sample.py <dataset>/test/img --count 100 --seed 42
+```
+
+Данные распространяются по лицензии [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+набора AUTO.RIA Numberplate OCR Ru (сбор — сообщество Habr.com).
 
 ## Лицензия
 

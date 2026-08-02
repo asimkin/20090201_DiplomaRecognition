@@ -3,9 +3,8 @@
 #
 # Программы:
 #   runner        распознавание одного файла или набора --dir (отчёт CSV)
-#   selfcheck     регрессионные юнит-тесты + сквозное распознавание
+#   selfcheck     регрессионные юнит-тесты + сквозное распознавание сэмпла
 #   batchtest     пакетный прогон по каталогу (консольный вывод)
-#   make_samples  генератор синтетических пластин (tests/data)
 #   dumptmpl      дамп шаблонов символов
 #   metrics       метрики качества по отчёту runner (CSV)
 #   prep_dataset  создание .expected-файлов по аннотациям датасета (JSON)
@@ -33,7 +32,6 @@ build() {
 build runner    -Fu../src
 build selfcheck -Fu../src
 build batchtest -Fu../src
-build make_samples -Fu../src
 build dumptmpl  -Fu../src
 build metrics
 build prep_dataset -Mobjfpc

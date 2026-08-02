@@ -19,7 +19,6 @@ bin/*
 /tests/runner
 /tests/selfcheck
 /tests/batchtest
-/tests/make_samples
 /tests/dumptmpl
 /tests/metrics
 /tests/prep_dataset

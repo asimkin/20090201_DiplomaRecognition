@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$ROOT/tests"
 
-if [[ ! -x ./selfcheck || ! -x ./make_samples ]]; then
+if [[ ! -x ./selfcheck ]]; then
     "$ROOT/scripts/build.sh"
 fi
 

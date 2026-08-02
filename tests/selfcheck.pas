@@ -3,12 +3,18 @@ program selfcheck;
   вызывает Check(cond, msg), счётчики, выход с кодом <> 0 при провале. }
 
 uses
-  SysUtils, Math,
+  Classes, SysUtils, Math,
   ImgLibTypes,
   ImgLibArrayExt,
   ImgLibImpl,
   ImgGlyphs,
   ImgIo;
+
+const
+  // Порог точных распознаваний на сэмпле реальных пластин tests/data
+  // (по умолчанию 100 изображений). Значение — запас ниже текущего
+  // результата, чтобы тест ловил регрессии, а не придирался к шуму.
+  gMinSampleExact = 40;
 
 var
   gPassed, gFailed: Integer;
@@ -171,39 +177,90 @@ begin
 end;
 
 procedure TestEndToEnd;
+{ Сквозное распознавание сэмпла реальных пластин из tests/data.
+  Конфиг совпадает с бенчмарком (runner --dir): бинаризация otsu без
+  ограничений, шаблоны с tmplthr 252, ресайз akima, грамматика включена.
+  Требует точных распознаваний не меньше gMinSampleExact. }
 const cCharset = '1234567890ABCEHKMOPTXY';
 var Templates: TSizeSymbolsArray;
-    Cases: array[0..4] of String;
-    Expected: array[0..4] of String;
-    CaseIdx, i: Integer;
+    R: TSearchRec;
+    Sett: TBinarizeSetting;
+    FileName, Base, Expected, Got: String;
     ImgArr: TImageArray;
     Th: Byte;
-    Res: TSymbolsArray;
-    S: String;
+    Res, Res2: TSymbolsArray;
+    Segs: TSymbolSegmentationArray;
+    i, Exact, Total: Integer;
+    Bad: TStringList;
 begin
-  Templates := CreateTSizeSymbolsArrayFromStr(cCharset, 72, 'RoadNumbers', [], True);
-  Cases[0] := 'plate0'; Expected[0] := 'A123BE';
-  Cases[1] := 'plate1'; Expected[1] := 'H777ME';
-  Cases[2] := 'plate2'; Expected[2] := 'K020CX';
-  Cases[3] := 'plate3'; Expected[3] := 'A123BE'; // шум
-  Cases[4] := 'plate4'; Expected[4] := 'H777ME'; // крупный масштаб
-  for CaseIdx := 0 to High(Cases) do begin
-    ImgArr := BmpLoadToArray('data' + PathDelim + Cases[CaseIdx] + '.bmp');
-    Th := FindTImageArrayBlackThreshold(ImgArr, CountrySettings[RUS].BinarSetting);
-    MonochromeToBWTImageArray(ImgArr, Th);
-    SetLength(Res, 0);
-    try
-      Res := RecognizeMainSegmentSymbolsNumberFromBWTImageArray(
-               ImgArr, Templates[s32], s32, fBilinearSpline);
-    except
-      on E: Exception do begin
-        Check(False, Cases[CaseIdx] + ': recognition raised: ' + E.Message);
-        Continue;
-      end;
+  Templates := CreateTSizeSymbolsArrayFromStr(cCharset, 72, 'RoadNumbers', [], False);
+  MonochromeToBWTSymbolsArray(Templates[s32], 252);
+  Sett := CountrySettings[RUS].BinarSetting;
+  Sett.FilterType := fOtsu;
+  Sett.MinThreshold := 0;
+  Sett.MaxThreshold := 255;
+  Exact := 0;
+  Total := 0;
+  Bad := TStringList.Create;
+  try
+    if FindFirst('data' + PathDelim + '*.png', faAnyFile, R) = 0 then begin
+      repeat
+        if (R.Name = '.') or (R.Name = '..') then Continue;
+        FileName := 'data' + PathDelim + R.Name;
+        Base := ChangeFileExt(FileName, '');
+        Expected := '';
+        if FileExists(Base + '.expected') then
+          with TStringList.Create do begin
+            try
+              LoadFromFile(Base + '.expected');
+              if Count > 0 then Expected := Trim(Strings[0]);
+            finally
+              Free;
+            end;
+          end;
+        Inc(Total);
+        ImgArr := ImageLoadToArray(FileName);
+        Th := FindTImageArrayBlackThreshold(ImgArr, Sett);
+        MonochromeToBWTImageArray(ImgArr, Th);
+        SetLength(Res, 0);
+        SetLength(Segs, 0);
+        try
+          Res := RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx(
+                   ImgArr, Templates[s32], s32, fBiakimaSpline, RUS, Segs, True);
+          if Length(Res) < CountrySettings[RUS].MinSymbols then begin
+            // повтор с обрезкой до платы (как runner RecognizeImageToText)
+            ImgArr := ImageLoadToArray(FileName);
+            Th := FindTImageArrayBlackThreshold(ImgArr, Sett);
+            MonochromeToBWTImageArray(ImgArr, Th);
+            SetLength(Res2, 0);
+            SetLength(Segs, 0);
+            Res2 := RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx(
+                      ImgArr, Templates[s32], s32, fBiakimaSpline, RUS, Segs, True, True);
+            if Length(Res2) > Length(Res) then Res := Res2;
+          end;
+        except
+          on E: Exception do begin
+            Bad.Add(R.Name + ': recognition raised: ' + E.Message);
+            Continue;
+          end;
+        end;
+        Got := '';
+        for i := 0 to High(Res) do
+          if (Res[i].symbol <> ' ') and (Res[i].symbol <> #9) then
+            Got := Got + Res[i].symbol;
+        if Got = Expected then Inc(Exact)
+        else Bad.Add(Format('%s: got="%s" expected="%s"', [R.Name, Got, Expected]));
+      until FindNext(R) <> 0;
+      FindClose(R);
     end;
-    S := '';
-    for i := 0 to High(Res) do S := S + Res[i].symbol;
-    CheckEqS(S, Expected[CaseIdx], Cases[CaseIdx] + ' recognized');
+    Check(Total >= 50, Format('sample: %d пластин найдено в tests/data', [Total]));
+    for i := 0 to Bad.Count - 1 do
+      if i < 20 then WriteLn('  ' + Bad[i]);
+    Check(Exact >= gMinSampleExact,
+          Format('sample: exact=%d/%d (минимум %d)', [Exact, Total, gMinSampleExact]));
+    WriteLn(Format('sample: exact=%d/%d, ошибок=%d', [Exact, Total, Bad.Count]));
+  finally
+    Bad.Free;
   end;
 end;
 
@@ -212,9 +269,16 @@ var Templates: TSizeSymbolsArray;
     ImgArr: TImageArray;
     Th: Byte;
     Res: TSymbolsArray;
+    R: TSearchRec;
+    FileName: String;
 begin
   Templates := CreateTSizeSymbolsArrayFromStr('1234567890ABCEHKMOPCTXY');
-  ImgArr := BmpLoadToArray('data' + PathDelim + 'plate0.bmp');
+  FileName := 'data' + PathDelim + 'plate0.bmp';
+  if FindFirst('data' + PathDelim + '*.png', faAnyFile, R) = 0 then begin
+    FileName := 'data' + PathDelim + R.Name;
+    FindClose(R);
+  end;
+  ImgArr := ImageLoadToArray(FileName);
   Th := FindTImageArrayBlackThreshold(ImgArr, CountrySettings[RUS].BinarSetting);
   MonochromeToBWTImageArray(ImgArr, Th);
   SetLength(Res, 0);
