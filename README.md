@@ -58,6 +58,22 @@ Your can read thesis at http://www.slideshare.net/asimkin/information-systems-de
   - Может пересоздать шаблоны, если их случайно удалить
   - Содержит псевдо-генерацию каждого символа шрифта RoadNumbers2.0.ttf
 
+## Метрики качества (текущие)
+
+Полный регламент — `tests/METRICS.md`. Тест: `tests/metrics.pas` по отчёту
+`runner --dir … --report out.csv`.
+
+| Метрика | test (2845) | val (4893) |
+|---|---|---|
+| **exact** | **1241 (43.62%)** | **2306 (47.13%)** |
+| series_ok | 1626 (57.15%) | 2950 (60.29%) |
+| region_ok | 1656 (58.21%) | 3002 (61.35%) |
+| char_acc | 66.86% | 69.35% |
+| macro P / R / F1 | 94.00 / 78.89 / 85.79 | 94.48 / 80.83 / 87.13 |
+
+Слабое место — путаницы буквенных позиций: E↔B (62 файла test / 103 val),
+пониженный recall у `8`, `O`, `E`.
+
 ## Компиляция и выполнение
 
 ```bash
@@ -69,6 +85,9 @@ export PATH=/home/simki/fpc/bin:/home/simki/fpc/lib/fpc/3.2.2:$PATH
 
 # Один файл
 ./tests/runner path/to/image.png --size 32 --resize akima --tmplthr 252
+
+# Метрики качества по отчёту
+cd tests && fpc -Mdelphi metrics.pas && ./metrics /tmp/test_report.csv
 ```
 
 ## Структура проекта
