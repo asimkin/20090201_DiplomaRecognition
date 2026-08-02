@@ -54,8 +54,9 @@ Your can read thesis at http://www.slideshare.net/asimkin/information-systems-de
 
 - **Free Pascal 3.2.2** (Debian/Ubuntu: `sudo apt install fpc`; или официальный пакет
   с https://www.freepascal.org/download.var). `fpc` должен быть доступен в `PATH`.
-- **Python 3** с `numpy` и `Pillow` — только для регенерации шрифта
-  (`scripts/gen_font.sh`): `python3 -m pip install -r requirements.txt`.
+- **Python 3** — для `tools/select_sample.py` достаточно стандартной библиотеки;
+  `numpy` и `Pillow` нужны только для регенерации шрифта (`scripts/gen_font.sh`):
+  `python3 -m pip install -r requirements.txt`.
 
 ## Быстрый старт
 
