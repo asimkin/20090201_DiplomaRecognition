@@ -41,6 +41,12 @@ exact `43.6%` (test) / `47.1%` (val), точность посимвольно ~7
 (`src/ImgLibImpl.pas:2725`):
 
 ### Схема
+
+### Диаграмма пайплайна
+
+### Диаграмма пайплайна
+
+```
    IMAGE INPUT (Grayscale 8-bit)
               │
               ▼
@@ -157,6 +163,75 @@ exact `43.6%` (test) / `47.1%` (val), точность посимвольно ~7
          🎯 OUTPUT
       [SERIES + REGION]
       Example: АБ123РВ789
+```
+
+### Data Flow (Тип данных на каждом этапе)
+
+```
+TImageArray (pixel matrix)
+       │
+       ├─→ FindTImageArrayBlackThreshold() → Byte (threshold value)
+       │
+       ├─→ MonochromeToBWTImageArray() → TImageArray (binary BW)
+       │
+       ├─→ RemoveBorderComponents() → TImageArray (cleaned)
+       │
+       ├─→ CreateLabelsTImageArray() → TImageArray (labeled components)
+       │
+       ├─→ SegmentNMainSymbolsFromBWTImageArray()
+       │   └─→ TImagesArray (N individual symbols)
+       │       │
+       │       ├─→ [Per symbol]:
+       │       │   ├─ SegmentSymbolToSquareArray()
+       │       │   ├─ aSplineResize() (via SplineLibBilinear/Linear)
+       │       │   └─ MonochromeToBWTImagesArray()
+       │
+       ├─→ RecognizeSymbolsFromBWTImageArray()
+       │   ├─→ [For each symbol]:
+       │   │   ├─ FindAndCompareWithTSymbolsArray()
+       │   │   │   ├─ CompareTImageArray() × 22 templates
+       │   │   │   └─ TSymbol {symbol:'A', hit:0.85}
+       │   └─→ TSymbolsArray (recognized sequence)
+       │
+       ├─→ [If Grammar=True]:
+       │   ├─ Format validation (positions, types)
+       │   ├─ Near-miss recovery
+       │   └─ TSymbolsArray (corrected)
+       │
+       └─→ [Post-processing]:
+           ├─ PlateCrop retry (if short)
+           ├─ Last digit recovery
+           └─→ FINAL RESULT: "AB123VG789"
+```
+
+### Template Matching Mechanism
+
+На этапе **распознавания (step 5)** каждый нормализованный символ сравнивается со всеми 22 шаблонами:
+
+```
+        Normalized Symbol (32×32)
+               │
+               ├─→ CompareTImageArray(symbol, template_1) → 0.42
+               ├─→ CompareTImageArray(symbol, template_2) → 0.85  ← MAX
+               ├─→ CompareTImageArray(symbol, template_3) → 0.12
+               ├─→ ...
+               ├─→ CompareTImageArray(symbol, template_22) → 0.68
+               │
+               ▼
+        result_symbol = argmax(hits) = 'A' (hit = 0.85)
+               │
+               ├─ if hit >= 0.74  → ✓ ACCEPT
+               ├─ if 0.70 ≤ hit < 0.74  → ◐ NEAR-MISS (used by grammar)
+               └─ if hit < 0.70  → ✗ REJECT
+```
+
+**Формула сравнения** (`CompareTImageArray`, `:178`):
+
+```
+hit_ratio = ∑ (pixels with |value_diff| < threshold) / total_pixels
+```
+
+Порог пикселей (`pThreshold`) обычно = 1 (т.е. практически точное совпадение значений).
 
 ### Описание
 1. **Бинаризация** — адаптивный порог `FindTImageArrayBlackThreshold` (`:1660`):
