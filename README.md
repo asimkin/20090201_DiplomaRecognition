@@ -69,7 +69,7 @@ Your can read thesis at http://www.slideshare.net/asimkin/information-systems-de
 | series_ok | 1626 (57.15%) | 2950 (60.29%) |
 | region_ok | 1656 (58.21%) | 3002 (61.35%) |
 | char_acc | 66.86% | 69.35% |
-| macro P / R / F1 | 94.00 / 78.89 / 85.79 | 94.48 / 80.83 / 87.13 |
+| precision / recall / accuracy | 94.00 / 78.89 / 75.11 | 94.48 / 80.83 / 77.19 |
 
 Слабое место — путаницы буквенных позиций: E↔B (62 файла test / 103 val),
 пониженный recall у `8`, `O`, `E`.
