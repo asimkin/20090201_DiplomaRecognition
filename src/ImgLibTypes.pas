@@ -88,6 +88,10 @@ interface {Открытый интерфейс модуля}
     TSymbolSegmentation = Record // Запись сегментированного символа (для диагностики/грамматики)
       Position: Word;        // позиция символа в оригинальном массиве
       Img     : TImageArray; // сегментированная и бинаризованная матрица символа
+      Symbol  : Char;        // лучший символ (для near-miss кандидатов)
+      Hit     : Double;      // hit лучшего совпадения (для near-miss кандидатов)
+      Height  : Word;        // высота bounding box до resize (для near-miss кандидатов)
+      Width   : Word;        // ширина bounding box до resize (для near-miss кандидатов)
     End; // TSymbolSegmentation
     TSymbolSegmentationArray = array of TSymbolSegmentation;
     TPointPosArray      = array of TPointPosition;   // Массив координат
@@ -184,6 +188,7 @@ interface {Открытый интерфейс модуля}
   //
     // Параметры распознавания //
     cAgreeHits          = 0.74; // *100%, Значение, при котором символ считается распознаным
+    cNearMissHits       = 0.70; // *100%, минимальный hit кандидата для грамматической вставки
     // Типовые маски //
     cSobelMaskX   : TMaskArray = ((0,0,0,0,0),(0,1,0,-1,0),(0,2,0,-2,0),(0,1,0,-1,0),(0,0,0,0,0));
     cSobelMaskY   : TMaskArray = ((0,0,0,0,0),(0,1,2,1,0),(0,0,0,0,0),(0,-1,-2,-1,0),(0,0,0,0,0));

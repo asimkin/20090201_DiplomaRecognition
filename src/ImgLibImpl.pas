@@ -59,7 +59,10 @@ interface {Открытый интерфейс модуля}
   // ДОПОЛНИТЕЛЬНЫЕ ПРОЦЕДУРЫ
   function CreateLabelsTImageArray(const Arr: TImageArray; Threshold: byte = 255;
                                    Upper: boolean = false): TImageArray;
-  procedure RemoveBorderComponents(var Arr: TImageArray);
+   procedure RemoveBorderComponents(var Arr: TImageArray);
+   procedure RemoveBorderComponentsSmart(var Arr: TImageArray; ErodeTimes: Integer);
+   procedure StripDenseRows(var Arr: TImageArray; Frac: Double);
+   procedure CropToPlate(var Arr: TImageArray);
   function CreateLabelsCountArray(LabelsArray: TImageArray): TDWordArray;
   // ОСНОВНЫЕ ПРОЦЕДУРЫ
   function SegmentMainSymbolToSquareArray(const Arr: TImageArray; Threshold: Byte = 255): TImageArray;
@@ -79,7 +82,8 @@ interface {Открытый интерфейс модуля}
                                                               ResizeType: TResizeType = fBilinearSpline; CountryIndex: TCountryIndex = RUS): TSymbolsArray;
   function RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx(Arr: TImageArray; SymbolsArr: TSymbolsArray; SymbolSize: TSymbolSize;
                                                                 ResizeType: TResizeType; CountryIndex: TCountryIndex;
-                                                                var Segmentations: TSymbolSegmentationArray; Grammar: Boolean): TSymbolsArray;
+                                                                var Segmentations: TSymbolSegmentationArray; Grammar: Boolean;
+                                                                PlateCrop: Boolean = False): TSymbolsArray;
   // ПОИСК НОМЕРА
   function FindNumberRectangle(var SArr, Arr: TImageArray; out CompareXY: TDWord2Array; CannySett: TCannySetting; CountryIndex: TCountryIndex = RUS): TMargins;
 
@@ -2507,6 +2511,159 @@ implementation {Реализация модуля}
   end;
  End; // RecognizeNumberSymbolsFromBWTImageArray();
 
+// Обрезает бинарное изображение до платы: по проекциям белых пикселей
+// находит прямоугольник светлой поверхности номера и отбрасывает чёрный
+// фон вокруг него. Нужно, чтобы фон за пределами платы не сливался
+// с краевыми символами региона при построении меток.
+ procedure CropToPlate(var Arr: TImageArray);
+  Var H, W, i, j, MaxRow, MaxCol, ThrR, ThrC, y0, y1, x0, x1 : Integer;
+      RowWhite, ColWhite                                 : array of Integer;
+  Begin
+   H := Length(Arr);
+   if H < 8 then Exit;
+   W := Length(Arr[0]);
+   if W < 8 then Exit;
+   SetLength(RowWhite, H);
+   SetLength(ColWhite, W);
+   MaxRow := 0;
+   MaxCol := 0;
+   for i := 0 to H - 1 do begin
+     for j := 0 to W - 1 do
+       if Arr[i, j] > 128 then Inc(RowWhite[i]);
+     if RowWhite[i] > MaxRow then MaxRow := RowWhite[i];
+   end;
+   for j := 0 to W - 1 do begin
+     for i := 0 to H - 1 do
+       if Arr[i, j] > 128 then Inc(ColWhite[j]);
+     if ColWhite[j] > MaxCol then MaxCol := ColWhite[j];
+   end;
+   ThrR := Round(0.08*MaxRow);
+   if ThrR < 2 then ThrR := 2;
+   ThrC := Round(0.08*MaxCol);
+   if ThrC < 2 then ThrC := 2;
+   y0 := 0;
+   while (y0 < H) and (RowWhite[y0] < ThrR) do Inc(y0);
+   y1 := H - 1;
+   while (y1 >= y0) and (RowWhite[y1] < ThrR) do Dec(y1);
+   x0 := 0;
+   while (x0 < W) and (ColWhite[x0] < ThrC) do Inc(x0);
+   x1 := W - 1;
+   while (x1 >= x0) and (ColWhite[x1] < ThrC) do Dec(x1);
+   if (y1 - y0 < 4) or (x1 - x0 < 4) then Exit;
+   // обрезаем до платы: фон за её пределами отбрасывается
+   for i := y0 to y1 do
+     for j := x0 to x1 do
+       Arr[i - y0, j - x0] := Arr[i, j];
+   for i := 0 to y1 - y0 do
+     SetLength(Arr[i], x1 - x0 + 1);
+   SetLength(Arr, y1 - y0 + 1);
+  End; // CropToPlate();
+
+// Удаляет чёрные компоненты, касающиеся границ изображения (рамку номера
+// или тёмный фон вокруг него), предварительно эродируя border-блоб.
+// Эрозия (ErodeTimes проходов) рвёт тонкие перемычки между фоном/рамкой и
+// регион-цифрами, поэтому цифры не стираются вместе с фоном.
+// Работает на бинарном изображении (0=чёрный, 255=белый).
+ procedure RemoveBorderComponentsSmart(var Arr: TImageArray; ErodeTimes: Integer);
+  Var H, W, i, j, k, t, Pixels : Integer;
+      Stack                 : array of LongInt;
+      x, y                  : Integer;
+      Mark, Next            : array of Boolean;
+  Begin
+   H := Length(Arr);
+   if H = 0 then Exit;
+   W := Length(Arr[0]);
+   if ErodeTimes < 1 then ErodeTimes := 1;
+   SetLength(Stack, H * W);
+   SetLength(Mark, H * W);
+   SetLength(Next, H * W);
+   // 1. отметить border-блоб (flood-fill от граничных чёрных пикселей)
+   Pixels := 0;
+   for i := 0 to H - 1 do begin
+     if Arr[i, 0] = 0 then begin Mark[i * W] := True; Stack[Pixels] := i * W; Inc(Pixels); end;
+     if Arr[i, W - 1] = 0 then begin Mark[i * W + W - 1] := True; Stack[Pixels] := i * W + W - 1; Inc(Pixels); end;
+   end;
+   for j := 0 to W - 1 do begin
+     if Arr[0, j] = 0 then begin Mark[j] := True; Stack[Pixels] := j; Inc(Pixels); end;
+     if Arr[H - 1, j] = 0 then begin Mark[(H - 1) * W + j] := True; Stack[Pixels] := (H - 1) * W + j; Inc(Pixels); end;
+   end;
+   k := 0;
+   while k < Pixels do begin
+     i := Stack[k] div W;
+     j := Stack[k] mod W;
+     Inc(k);
+     x := i - 1; y := j; if (x >= 0) and (Arr[x, y] = 0) and (not Mark[x * W + y]) then begin Mark[x * W + y] := True; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+     x := i + 1; y := j; if (x < H) and (Arr[x, y] = 0) and (not Mark[x * W + y]) then begin Mark[x * W + y] := True; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+     x := i; y := j - 1; if (y >= 0) and (Arr[x, y] = 0) and (not Mark[x * W + y]) then begin Mark[x * W + y] := True; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+     x := i; y := j + 1; if (y < W) and (Arr[x, y] = 0) and (not Mark[x * W + y]) then begin Mark[x * W + y] := True; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+   end;
+   // 2. эродировать отмеченный блоб ErodeTimes раз
+   for t := 1 to ErodeTimes do begin
+     Next := Mark;
+     for i := 0 to H - 1 do begin
+       for j := 0 to W - 1 do begin
+         if Mark[i * W + j] then begin
+           if (i = 0) or (i = H - 1) or (j = 0) or (j = W - 1) then
+             Next[i * W + j] := False
+           else if (not Mark[(i - 1) * W + j]) or (not Mark[(i + 1) * W + j]) or
+                   (not Mark[i * W + j - 1]) or (not Mark[i * W + j + 1]) then
+             Next[i * W + j] := False;
+         end;
+       end;
+     end;
+     Mark := Next;
+   end;
+   // 3. удалить ядро блоба (всё ещё связанное с границей) через flood по Mark
+   Pixels := 0;
+   for i := 0 to H - 1 do begin
+     if Mark[i * W] then begin Arr[i, 0] := 2; Stack[Pixels] := i * W; Inc(Pixels); end;
+     if Mark[i * W + W - 1] then begin Arr[i, W - 1] := 2; Stack[Pixels] := i * W + W - 1; Inc(Pixels); end;
+   end;
+   for j := 0 to W - 1 do begin
+     if Mark[j] then begin Arr[0, j] := 2; Stack[Pixels] := j; Inc(Pixels); end;
+     if Mark[(H - 1) * W + j] then begin Arr[H - 1, j] := 2; Stack[Pixels] := (H - 1) * W + j; Inc(Pixels); end;
+   end;
+   k := 0;
+   while k < Pixels do begin
+     i := Stack[k] div W;
+     j := Stack[k] mod W;
+     Inc(k);
+     x := i - 1; y := j; if (x >= 0) and Mark[x * W + y] and (Arr[x, y] = 0) then begin Arr[x, y] := 2; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+     x := i + 1; y := j; if (x < H) and Mark[x * W + y] and (Arr[x, y] = 0) then begin Arr[x, y] := 2; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+     x := i; y := j - 1; if (y >= 0) and Mark[x * W + y] and (Arr[x, y] = 0) then begin Arr[x, y] := 2; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+     x := i; y := j + 1; if (y < W) and Mark[x * W + y] and (Arr[x, y] = 0) then begin Arr[x, y] := 2; Stack[Pixels] := x * W + y; Inc(Pixels); end;
+   end;
+   for i := 0 to H - 1 do
+     for j := 0 to W - 1 do
+       if Arr[i, j] = 2 then Arr[i, j] := 255;
+   // 4. финальная чистка оставшихся border-компонентов
+   RemoveBorderComponents(Arr);
+  End; // RemoveBorderComponentsSmart();
+
+// Стирает сплошные чёрные полосы на изображении (тёмный фон над/под платой),
+// которые через тонкие перемычки соединяются с верхом регион-цифр. Полосы
+// определяются как строки, где чёрных пикселей больше Frac*W. Применяется
+// как retry для восстановления потерянного региона.
+ procedure StripDenseRows(var Arr: TImageArray; Frac: Double);
+  Var H, W, i, j, Cnt: Integer;
+      IsDense: array of Boolean;
+  Begin
+   H := Length(Arr);
+   if H = 0 then Exit;
+   W := Length(Arr[0]);
+   if (Frac <= 0) or (Frac >= 1) then Frac := 0.7;
+   SetLength(IsDense, H);
+   for i := 0 to H - 1 do begin
+     Cnt := 0;
+     for j := 0 to W - 1 do
+       if Arr[i, j] = 0 then Inc(Cnt);
+     IsDense[i] := (Cnt > Round(Frac * W));
+   end;
+   for i := 0 to H - 1 do
+     if IsDense[i] then
+       for j := 0 to W - 1 do Arr[i, j] := 255;
+  End; // StripDenseRows();
+
 // Удаляет чёрные компоненты, касающиеся границ изображения (рамку номера
 // или тёмный фон вокруг него). Заполнение (flood-fill) от граничных чёрных
 // пикселей в белые, чтобы рамка не сливалась с краевыми символами при
@@ -2567,17 +2724,23 @@ end;
 
  function RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx(Arr: TImageArray; SymbolsArr: TSymbolsArray; SymbolSize: TSymbolSize;
                                                                ResizeType: TResizeType; CountryIndex: TCountryIndex;
-                                                               var Segmentations: TSymbolSegmentationArray; Grammar: Boolean): TSymbolsArray;
+                                                               var Segmentations: TSymbolSegmentationArray; Grammar: Boolean;
+                                                               PlateCrop: Boolean = False): TSymbolsArray;
   //Const cCoeffPxMargin = 0.1; // отношение ширины границ высоты номера
-  Var LabelsArray, ImgArr          : TImageArray;
-      LabelCount                   : TDWordArray;
-      SymbolH, SymbolW, px, i, k   : Word;
-      MaxLabelsMass, MinLabelsMass : Word;
-       Symbol                       : TSymbol;
-       SymbMargins                  : TMargins;
-       SegTmp                       : TSymbolSegmentation;
-       LettersSym, DigitsSym        : TSymbolsArray;
-      //Xc, Yc                       : Word;
+   Var LabelsArray, ImgArr          : TImageArray;
+       LabelCount                   : TDWordArray;
+       SymbolH, SymbolW, px, i, k   : Word;
+       MaxLabelsMass, MinLabelsMass : Word;
+        Symbol                       : TSymbol;
+        SymbMargins                  : TMargins;
+        SegTmp                       : TSymbolSegmentation;
+        LettersSym, DigitsSym        : TSymbolsArray;
+        NearMissSegs                 : TSymbolSegmentationArray;
+        TempRes                      : TSymbolsArray;
+        TempSegs                     : TSymbolSegmentationArray;
+        InsertedOk, Inserted         : Boolean;
+        iSym                         : Integer;
+       //Xc, Yc                       : Word;
  // Выделения символа в квадратный массив
  function SegmentSymbolToSquareArray(LabelIndex: Word; out Margins: TMargins): TImageArray;
   var right, buttom, left, top, i, j, addPoints, ArrHeigth, ArrWidth: smallint;
@@ -2628,8 +2791,14 @@ end;
   Begin
   SetLength(Result, 0);
   SetLength(Segmentations, 0);
+  SetLength(NearMissSegs, 0);
+  // обрезаем изображение до платы (светлая область), чтобы чёрный фон за
+  // пределами платы не сливался с краевыми символами региона
+  if PlateCrop or (GetEnvironmentVariable('IMGLIB_CROP') <> '') then
+    CropToPlate(Arr);
   // удаляем рамку/тёмный фон, касающийся границ, до построения меток
-  RemoveBorderComponents(Arr);
+  if GetEnvironmentVariable('IMGLIB_NOBORDER') = '' then
+    RemoveBorderComponents(Arr);
   // преобразуем в метки
   LabelsArray := CreateLabelsTImageArray(Arr);
   // находим распределение "весов" символов
@@ -2662,9 +2831,21 @@ end;
        MonochromeToBWTImageArray(ImgArr, FindTImageArrayBlackThreshold(ImgArr, CountrySettings[RUS].BinarSetting));
          // распознавание
          Symbol := FindAndCompareWithTSymbolsArray(ImgArr, SymbolsArr);
-         if GetEnvironmentVariable('IMGLIB_DEBUG') <> '' then
-           WriteLn(StdErr, Format('DIM:   best=%s hit=%.3f ok=%s', [Symbol.symbol, Symbol.hit, BoolToStr(Symbol.hit >= cAgreeHits, True)]));
-         if Symbol.hit < cAgreeHits then Continue;
+          if GetEnvironmentVariable('IMGLIB_DEBUG') <> '' then
+            WriteLn(StdErr, Format('DIM:   best=%s hit=%.3f ok=%s', [Symbol.symbol, Symbol.hit, BoolToStr(Symbol.hit >= cAgreeHits, True)]));
+          if Symbol.hit < cAgreeHits then begin
+            // near-miss кандидат для грамматической вставки (не дотянул до порога)
+            if Symbol.hit >= cNearMissHits then begin
+              SetLength(NearMissSegs, Length(NearMissSegs)+1);
+              NearMissSegs[High(NearMissSegs)].Position := round(SymbMargins.left + (SymbMargins.right - SymbMargins.left)/2);
+              NearMissSegs[High(NearMissSegs)].Img     := ImgArr;
+              NearMissSegs[High(NearMissSegs)].Symbol  := Symbol.symbol;
+              NearMissSegs[High(NearMissSegs)].Hit     := Symbol.hit;
+              NearMissSegs[High(NearMissSegs)].Height  := SymbMargins.buttom - SymbMargins.top;
+              NearMissSegs[High(NearMissSegs)].Width   := SymbMargins.right - SymbMargins.left;
+            end;
+            Continue;
+          end;
       //CalculateCentreOfMassBWTImageArray(Arr, SymbMargins, Xc, Yc);
       Symbol.position := round(SymbMargins.left + (SymbMargins.right - SymbMargins.left)/2);//Xc;//SymbMargins.left;
       // сохранение сегментации для диагностики/грамматики
@@ -2704,6 +2885,72 @@ end;
       if Symbol.hit >= cAgreeHits then begin
         Symbol.position := Result[k].position;
         Result[k]       := Symbol;
+      end;
+    end;
+  end;
+  // грамматическая вставка near-miss кандидатов (hit из [cNearMissHits, cAgreeHits))
+  // в короткий результат (7..8 символов): восстанавливает потерянные символы, если
+  // кандидат по геометрии похож на символ и после позиционной пере-классификации
+  // достигает порога. Для длины 8 вставка разрешена только в правый хвост (регион).
+  if Grammar and (Length(NearMissSegs) > 0) and (Length(Result) >= 7) and (Length(Result) <= 8) then begin
+    aSetLength(LettersSym, 0);
+    aSetLength(DigitsSym, 0);
+    for k := 0 to High(SymbolsArr) do begin
+      if (SymbolsArr[k].symbol >= '0') and (SymbolsArr[k].symbol <= '9') then aAddToArray(DigitsSym, SymbolsArr[k])
+      else aAddToArray(LettersSym, SymbolsArr[k]);
+    end;
+    // сортировка кандидатов по убыванию hit
+    for i := 1 to High(NearMissSegs) do
+      for k := 0 to High(NearMissSegs) - i do
+        if NearMissSegs[k].Hit < NearMissSegs[k+1].Hit then begin
+          SegTmp           := NearMissSegs[k];
+          NearMissSegs[k]  := NearMissSegs[k+1];
+          NearMissSegs[k+1]:= SegTmp;
+        end;
+    Inserted := False;
+    for iSym := 0 to High(NearMissSegs) do begin
+      if Inserted then Break;
+      // гео-фильтр: высота и пропорции как у реального символа, а не широкой полосы
+      if NearMissSegs[iSym].Height < Round(SymbolH / 2) then Continue;
+      if (NearMissSegs[iSym].Height = 0) or (NearMissSegs[iSym].Width / NearMissSegs[iSym].Height > 1.6) then Continue;
+      // длина 8 -> 9: вставка только в правый хвост (цифры региона), чтобы не
+      // ломать корректные 8-символьные номера вставкой в середину
+      if (Length(Result) = 8) and (NearMissSegs[iSym].Position <= Result[High(Result)].position) then Continue;
+      TempRes := Result;
+      SetLength(TempRes, Length(TempRes) + 1);
+      TempRes[High(TempRes)].symbol   := NearMissSegs[iSym].Symbol;
+      TempRes[High(TempRes)].position := NearMissSegs[iSym].Position;
+      TempSegs := Segmentations;
+      SetLength(TempSegs, Length(TempSegs) + 1);
+      TempSegs[High(TempSegs)] := NearMissSegs[iSym];
+      // сортировка по позиции
+      for i := 1 to High(TempRes) do
+        for k := 0 to High(TempRes) - i do
+          if TempRes[k].position > TempRes[k+1].position then begin
+            Symbol           := TempRes[k];
+            TempRes[k]       := TempRes[k+1];
+            TempRes[k+1]     := Symbol;
+            SegTmp           := TempSegs[k];
+            TempSegs[k]      := TempSegs[k+1];
+            TempSegs[k+1]    := SegTmp;
+          end;
+      // позиционная пере-классификация: кандидат должен дотянуть до порога near-miss
+      InsertedOk := False;
+      for k := 0 to High(TempRes) do begin
+        if (k <= 5) and ((k = 0) or (k = 4) or (k = 5)) then
+          Symbol := FindAndCompareWithTSymbolsArray(TempSegs[k].Img, LettersSym)
+        else
+          Symbol := FindAndCompareWithTSymbolsArray(TempSegs[k].Img, DigitsSym);
+        if (Symbol.hit >= cAgreeHits) or ((TempSegs[k].Hit > 0) and (Symbol.hit >= cNearMissHits)) then begin
+          Symbol.position := TempRes[k].position;
+          TempRes[k]      := Symbol;
+          if TempSegs[k].Hit > 0 then InsertedOk := True;
+        end else
+          if TempSegs[k].Hit > 0 then InsertedOk := False;
+      end;
+      if InsertedOk then begin
+        Result   := TempRes;
+        Inserted := True;
       end;
     end;
   end;

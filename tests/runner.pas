@@ -34,6 +34,7 @@ var
   GrammarOn: Boolean;
   Diag: Boolean;
   DumpTmpl: Boolean;
+  ErodeFirst: Boolean;
 
 procedure Usage;
 begin
@@ -67,6 +68,7 @@ begin
   GrammarOn := True;
   Diag := False;
   DumpTmpl := False;
+  ErodeFirst := False;
   i := 1;
   if ParamStr(1) = '--dir' then begin
     DirMode := True;
@@ -139,6 +141,7 @@ begin
     end
     else if ParamStr(i) = '--nogrammar' then GrammarOn := False
     else if ParamStr(i) = '--diag' then Diag := True
+    else if ParamStr(i) = '--erode' then ErodeFirst := True
     else if ParamStr(i) = '--dumptmpl' then DumpTmpl := True
     else if Copy(ParamStr(i), 1, 2) = '--' then Usage
     else begin
@@ -266,7 +269,7 @@ function RecognizeImageToText(const AFileName: String): String;
 var Templates: TSizeSymbolsArray;
     ImgArr, BinArr: TImageArray;
     Th: Byte;
-    Res: TSymbolsArray;
+    Res, Res2: TSymbolsArray;
     Segs: TSymbolSegmentationArray;
     i: Integer;
 begin
@@ -280,9 +283,44 @@ begin
   if UseRUS then
     Res := RecognizeRUSNumberFromBWTImageArray(BinArr, Templates[SymSize], SymSize, ResizeType)
   else begin
+    if ErodeFirst then begin
+      StripDenseRows(BinArr, 0.7);
+      if Dump then ArrayToPgm(BinArr, ChangeFileExt(FileName, '.strip.pgm'));
+    end;
     SetLength(Segs, 0);
     Res := RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx(BinArr, Templates[SymSize], SymSize, ResizeType, RUS,
                                                                 Segs, GrammarOn);
+    if Length(Res) < CountrySettings[RUS].MinSymbols then begin
+      // повтор с обрезкой изображения до платы, чтобы восстановить регион,
+      // потерянный из-за слияния с рамкой/фоном
+      ImgArr := ImageLoadToArray(AFileName);
+      Th := FindTImageArrayBlackThreshold(ImgArr, InputBinarSetting);
+      MonochromeToBWTImageArray(ImgArr, Th);
+      BinArr := ImgArr;
+      SetLength(Segs, 0);
+      Res2 := RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx(BinArr, Templates[SymSize], SymSize, ResizeType, RUS,
+                                                                   Segs, GrammarOn, True);
+      if Length(Res2) > Length(Res) then Res := Res2;
+    end;
+    if (not UseRUS) and (Length(Res) = CountrySettings[RUS].MinSymbols) then begin
+      // точечное восстановление потерянного последнего символа региона:
+      // crop-retry на результатах длины 8, принимаем только 9-символьное
+      // хвостовое продолжение, добавленная цифра которого — near-miss
+      // (реальные съеденные цифры распознаются неуверенно, а галлюцинации
+      // от шума — уверенно, поэтому hit < cAgreeHits отсекает шум)
+      ImgArr := ImageLoadToArray(AFileName);
+      Th := FindTImageArrayBlackThreshold(ImgArr, InputBinarSetting);
+      MonochromeToBWTImageArray(ImgArr, Th);
+      BinArr := ImgArr;
+      SetLength(Segs, 0);
+      Res2 := RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx(BinArr, Templates[SymSize], SymSize, ResizeType, RUS,
+                                                                   Segs, GrammarOn, True);
+      if Length(Res2) = Length(Res) + 1 then begin
+        i := 0;
+        while (i < Length(Res)) and (Res[i].symbol = Res2[i].symbol) do Inc(i);
+        if (i = Length(Res)) and (Res2[High(Res2)].hit < cAgreeHits) then Res := Res2;
+      end;
+    end;
   end;
   for i := 0 to High(Res) do
     if (Res[i].symbol <> ' ') and (Res[i].symbol <> #9) then
