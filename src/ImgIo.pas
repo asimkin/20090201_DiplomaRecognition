@@ -5,9 +5,9 @@
 {              GNU GPL 2009, Simkin A.V.                }
 {                                                       }
 {*******************************************************}
-{   Portable BMP/IO helpers (FPC port, 2026)            }
-{   Replaces the VCL parts of ImgLibImageExt needed by  }
-{   the console test harness (24bpp/8bpp BMP + PGM).    }
+{   Portable BMP/PNG/PGM IO helpers (FPC port, 2026)     }
+{   Replaces the former VCL-based ImgLibImageExt loading  }
+{   needed by the console test harness.                   }
 {*******************************************************}
 unit ImgIo;
  { Портативное чтение/запись изображений без VCL }

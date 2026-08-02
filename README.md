@@ -10,7 +10,7 @@ Your can read thesis at http://www.slideshare.net/asimkin/information-systems-de
 ---
 
 Распознавание автомобильных номеров (РФ) по изображению: библиотека на Free Pascal
-(и проект RAD Studio/Delphi) с консольными утилитами сборки, бенчмарков и тестов.
+с консольными утилитами сборки, бенчмарков и тестов.
 
 ## Возможности
 
@@ -41,7 +41,7 @@ Your can read thesis at http://www.slideshare.net/asimkin/information-systems-de
   - `ImgLibTypes.pas` — типы, настройки стран (`CountrySettings`), константы;
   - `ImgLibImpl.pas` — ядро распознавания (сегментация, сравнение, грамматика);
   - `ImgLibArrayExt.pas` — операции с массивами изображений;
-  - `ImgIo.pas` — загрузка/сохранение изображений (BMP/PGM);
+  - `ImgIo.pas` — загрузка/сохранение изображений (BMP/PNG/PGM);
   - `ImgGlyphs.pas`, `ImgGlyphsFontData.inc` — глифы шрифта RoadNumbers;
   - `SplineLibBilinear.pas`, `SplineLibLinear.pas` — сплайн-ресайз.
 - **tests/** — утилиты и тесты: `runner`, `selfcheck`, `batchtest`,
@@ -49,7 +49,6 @@ Your can read thesis at http://www.slideshare.net/asimkin/information-systems-de
 - **tools/gen_glyphs.py** — генератор `src/ImgGlyphsFontData.inc` из `RoadNumbers2.0.ttf`.
 - **tools/select_sample.py** — детерминированная выборка реальных пластин из датасета в `tests/data/`.
 - **scripts/** — скрипты настройки окружения, сборки и тестирования.
-- **Recognize.dpr / Recognize.dproj / Unit1.*** — графическое приложение (RAD Studio / Delphi).
 
 ## Требования
 
