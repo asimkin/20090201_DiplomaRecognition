@@ -69,10 +69,13 @@ scripts/build.sh
 # 3. Прогнать регрессионные тесты (юнит-тесты + сквозное распознавание)
 scripts/test.sh
 
-# 4. Бенчмарк на наборе изображений с .expected-файлами
+# 4. Скачать и подготовить полный датасет AUTO.RIA (test/val/train, ~1.5 ГБ)
+scripts/fetch_dataset.sh [out_dir]
+
+# 5. Бенчмарк на наборе изображений с .expected-файлами
 scripts/benchmark.sh <img_dir> [report.csv]
 
-# 5. (Опционально) регенерация данных глифов шрифта из RoadNumbers2.0.ttf
+# 6. (Опционально) регенерация данных глифов шрифта из RoadNumbers2.0.ttf
 scripts/gen_font.sh
 ```
 
@@ -108,10 +111,23 @@ cd tests
 
 ## Данные
 
-Бенчмарк использует внешний набор изображений (например,
-набор AUTO.RIA Numberplate OCR Ru; лицензия CC BY 4.0). Для каждого `.png`
-рядом должен лежать файл `<имя>.expected` с эталонным номером. Скрипт
-`tests/prep_dataset.pas` создаёт такие файлы по JSON-аннотациям датасета.
+Бенчмарк использует полный набор изображений **AUTO.RIA Numberplate OCR RU**
+(лицензия [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), данные
+предоставлены сообществом Habr.com, проект [ria-com/nomeroff-net](https://github.com/ria-com/nomeroff-net)).
+Официальный архив (~1.5 ГБ):
+
+- `https://nomeroff.net.ua/datasets/autoriaNumberplateOcrRu-2021-09-01.zip`
+
+Скачивание, распаковка и подготовка `.expected`-файлов (по аннотациям `ann/*.json`)
+одной командой:
+
+```bash
+scripts/fetch_dataset.sh [out_dir]     # по умолчанию ~/datasets
+```
+
+Для каждого `.png` рядом должен лежать файл `<имя>.expected` с эталонным номером.
+Скрипт `tests/prep_dataset.pas` создаёт такие файлы по JSON-аннотациям датасета
+(вызывается из `fetch_dataset.sh`).
 
 `tests/data/` — сэмпл из **100 реальных пластин** набора AUTO.RIA Numberplate
 OCR Ru (тестовый сплит), используемый регрессионным тестом `selfcheck`
@@ -121,9 +137,6 @@ OCR Ru (тестовый сплит), используемый регресси�
 ```bash
 tools/select_sample.py <dataset>/test/img --count 100 --seed 42
 ```
-
-Данные распространяются по лицензии [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-набора AUTO.RIA Numberplate OCR Ru (сбор — сообщество Habr.com).
 
 ## Лицензия
 
