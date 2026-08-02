@@ -40,6 +40,125 @@ exact `43.6%` (test) / `47.1%` (val), точность посимвольно ~7
 Главный путь — `RecognizeMainSegmentSymbolsNumberFromBWTImageArrayEx`
 (`src/ImgLibImpl.pas:2725`):
 
+### Схема
+   IMAGE INPUT (Grayscale 8-bit)
+              │
+              ▼
+┌─────────────────────────────────────┐
+│  1️⃣  BINARIZATION                   │
+│  ┌───────────────────────────────┐  │
+│  │ FindTImageArrayBlackThreshold │  │
+│  │  • Otsu method (classic 1979) │  │
+│  │  • BlackMass method           │  │
+│  │  • FindMin + histogram smooth │  │
+│  │  • Range clamp [Min, Max]     │  │
+│  │ Result: BW binary image       │  │
+│  └───────────────────────────────┘  │
+└─────────────────────────────────────┘
+              │
+              ▼
+┌─────────────────────────────────────┐
+│  2️⃣  PREPROCESSING                  │
+│  ┌───────────────────────────────┐  │
+│  │ • CropToPlate                 │  │
+│  │   Detect bright plate bounds  │  │
+│  │                               │  │
+│  │ • RemoveBorderComponents      │  │
+│  │   Remove frame touching edges │  │
+│  │   Erosion to separate region  │  │
+│  │                               │  │
+│  │ • StripDenseRows              │  │
+│  │   Remove dense horizontal     │  │
+│  │   bands (noise)               │  │
+│  └───────────────────────────────┘  │
+└─────────────────────────────────────┘
+              │
+              ▼
+┌─────────────────────────────────────┐
+│  3️⃣  SEGMENTATION (Connected Comp)  │
+│  ┌───────────────────────────────┐  │
+│  │ CreateLabelsTImageArray       │  │
+│  │  • 8-connectivity (flood-fill)│  │
+│  │  • Filter by component mass   │  │
+│  │    [MinLabelsMass, Max]       │  │
+│  │  • Remove edge-touching       │  │
+│  │  • Remove too-wide components │  │
+│  │ Result: label matrix per char │  │
+│  └───────────────────────────────┘  │
+└─────────────────────────────────────┘
+              │
+              ▼
+┌─────────────────────────────────────┐
+│  4️⃣  NORMALIZATION (Resize)         │
+│  ┌───────────────────────────────┐  │
+│  │ Per-symbol processing:        │  │
+│  │  • Extract bounding box       │  │
+│  │  • Square it (pad to NxN)     │  │
+│  │  • Spline resize to 16/32/64  │  │
+│  │    (Bilinear / Akima)         │  │
+│  │  • Re-binarize (threshold)    │  │
+│  │ Result: normalized symbol     │  │
+│  └───────────────────────────────┘  │
+└─────────────────────────────────────┘
+              │
+              ▼
+┌─────────────────────────────────────┐
+│  5️⃣  RECOGNITION (Template Match)   │
+│  ┌───────────────────────────────┐  │
+│  │ FindAndCompareWithTSymbols    │  │
+│  │ Array                         │  │
+│  │  • 22 templates:              │  │
+│  │    1234567890ABCEHKMOPTXY     │  │
+│  │  • Pixel-by-pixel comparison  │  │
+│  │    hit_ratio = matched_px /   │  │
+│  │              total_px         │  │
+│  │  • DECISION THRESHOLDS:       │  │
+│  │    ✓ hit >= 0.74 (ACCEPT)    │  │
+│  │    ◐ 0.70-0.74 (NEAR-MISS)   │  │
+│  │    ✗ hit < 0.70 (REJECT)     │  │
+│  │  • Symbol = argmax(hits)      │  │
+│  └───────────────────────────────┘  │
+└─────────────────────────────────────┘
+              │
+              ▼
+┌─────────────────────────────────────┐
+│  6️⃣  GRAMMAR FILTER                 │
+│  ┌───────────────────────────────┐  │
+│  │ RUS License Plate Format:     │  │
+│  │ [Pos]  [Type]                 │  │
+│  │  0,4,5 → LETTERS only         │  │
+│  │  1,2,3 → DIGITS only          │  │
+│  │  6+    → REGION (digits+code) │  │
+│  │                               │  │
+│  │ Logic:                        │  │
+│  │  • Length check 8-9 chars     │  │
+│  │  • Re-classify by subset      │  │
+│  │  • Near-miss recovery         │  │
+│  │    (if result too short)      │  │
+│  │  • Geometric filter:          │  │
+│  │    Height ≥ 0.5 char height  │  │
+│  │    Width/Height ≤ 1.6 ratio  │  │
+│  └───────────────────────────────┘  │
+└─────────────────────────────────────┘
+              │
+              ▼
+┌─────────────────────────────────────┐
+│  7️⃣  POST-PROCESSING (runner.pas)   │
+│  ┌───────────────────────────────┐  │
+│  │ • Retry with PlateCrop        │  │
+│  │   if result < min_length      │  │
+│  │                               │  │
+│  │ • Recover last region digit   │  │
+│  │   if hit below threshold      │  │
+│  └───────────────────────────────┘  │
+└─────────────────────────────────────┘
+              │
+              ▼
+         🎯 OUTPUT
+      [SERIES + REGION]
+      Example: АБ123РВ789
+
+### Описание
 1. **Бинаризация** — адаптивный порог `FindTImageArrayBlackThreshold` (`:1660`):
    метод Otsu / BlackMass / FindMin (сглаживание гистограммы + локальный
    минимум) с зажатием результата в диапазон `[MinThreshold, MaxThreshold]` из
@@ -84,6 +203,8 @@ exact `43.6%` (test) / `47.1%` (val), точность посимвольно ~7
 В библиотеке есть и поиск самой платы на кадре — `FindNumberRectangle`
 (`:2969`, сравнение Canny-градиентов), но бенчмарк использует изображения,
 уже обрезанные до платы.
+
+
 
 ## 4. Шаблоны
 
