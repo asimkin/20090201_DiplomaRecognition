@@ -27,9 +27,9 @@ DATA_DIR="$OUT_DIR/autoriaNumberplateOcrRu-2021-09-01"
 mkdir -p "$OUT_DIR"
 
 if command -v curl >/dev/null 2>&1; then
-    DL="curl -fL --progress-bar"
+    download() { curl -fL --progress-bar -o "$OUT_DIR/$ZIP_NAME" "$URL"; }
 elif command -v wget >/dev/null 2>&1; then
-    DL="wget -c -q --show-progress"
+    download() { wget -c -q --show-progress -O "$OUT_DIR/$ZIP_NAME" "$URL"; }
 else
     echo "error: нужен curl или wget для скачивания датасета" >&2
     exit 1
@@ -43,7 +43,7 @@ elif [[ -f "$OUT_DIR/$ZIP_NAME" ]]; then
     unzip -q "$OUT_DIR/$ZIP_NAME" -d "$OUT_DIR"
 else
     echo "==> скачивание датасета (~1.5 ГБ): $URL"
-    $DL "$URL" -o "$OUT_DIR/$ZIP_NAME"
+    download
     echo "==> распаковка..."
     unzip -q "$OUT_DIR/$ZIP_NAME" -d "$OUT_DIR"
 fi

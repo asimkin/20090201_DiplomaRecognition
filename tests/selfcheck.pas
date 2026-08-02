@@ -37,15 +37,6 @@ begin
   end;
 end;
 
-procedure CheckEqS(const Actual, Expected: String; const Msg: String);
-begin
-  if Actual = Expected then Inc(gPassed)
-  else begin
-    Inc(gFailed);
-    WriteLn('FAIL: ' + Msg + ' (actual="' + Actual + '", expected="' + Expected + '")');
-  end;
-end;
-
 procedure MakeBWPattern(out Arr: TImageArray; W, H: Integer; const Pattern: String);
 var i, j, k: Integer;
 begin
@@ -273,10 +264,14 @@ var Templates: TSizeSymbolsArray;
     FileName: String;
 begin
   Templates := CreateTSizeSymbolsArrayFromStr('1234567890ABCEHKMOPCTXY');
-  FileName := 'data' + PathDelim + 'plate0.bmp';
+  FileName := '';
   if FindFirst('data' + PathDelim + '*.png', faAnyFile, R) = 0 then begin
     FileName := 'data' + PathDelim + R.Name;
     FindClose(R);
+  end;
+  if FileName = '' then begin
+    Check(False, 'TestRUSNoCrash: нет изображений в tests/data');
+    Exit;
   end;
   ImgArr := ImageLoadToArray(FileName);
   Th := FindTImageArrayBlackThreshold(ImgArr, CountrySettings[RUS].BinarSetting);
