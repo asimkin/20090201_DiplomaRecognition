@@ -1,10 +1,25 @@
-*.dcu
 *.~*~
 *.local
-*.identcache
-__history
-*.drc
 *.map
 *.exe
 *.dll
 bin/*
+
+# Free Pascal build artifacts
+*.o
+*.ppu
+*.rst
+*.lfm
+
+# Test executables (built by scripts/build.sh)
+/tests/runner
+/tests/selfcheck
+/tests/batchtest
+/tests/dumptmpl
+/tests/metrics
+/tests/prep_dataset
+
+# Python
+__pycache__/
+*.pyc
+.venv/
